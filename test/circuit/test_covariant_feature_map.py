@@ -20,6 +20,17 @@ from qiskit_machine_learning.circuit.library import CovariantFeatureMap
 class TestCovariantFeatureMap(QiskitMachineLearningTestCase):
     """Test the ``CovariantFeatureMap`` circuit."""
 
+    def test_default_entanglement(self):
+        """The default circuit and its settings should describe the same linear chain."""
+        circuit = CovariantFeatureMap(feature_dimension=6)
+        pairs = [
+            [circuit.find_bit(qubit).index for qubit in gate.qubits]
+            for gate in circuit.data
+            if gate.operation.name == "cz"
+        ]
+        self.assertEqual(pairs, [[0, 1], [1, 2]])
+        self.assertEqual(circuit.settings["entanglement"], pairs)
+
     def test_construction_with_training_parameters(self):
         """Test construction of ``CovariantFeatureMap``."""
 

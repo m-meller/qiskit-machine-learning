@@ -1,6 +1,6 @@
 # This code is part of a Qiskit project.
 #
-# (C) Copyright IBM 2026.
+# (C) Copyright IBM 2021, 2026.
 # (C) Copyright UKRI-STFC (Hartree Centre) 2026.
 #
 # This code is licensed under the Apache License, Version 2.0. You may
@@ -10,6 +10,9 @@
 # Any modifications or derivative works of this code must retain this
 # copyright notice, and modified files need to carry a notice indicating
 # that they have been altered from the originals.
+
+# Adapted from qiskit-community/prototype-quantum-kernel-training
+# (qkt/feature_maps/covariant_feature_map.py) to make the training layer optional.
 
 """The Covariant Feature Map circuit."""
 

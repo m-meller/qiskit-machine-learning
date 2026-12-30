@@ -169,6 +169,37 @@ class TestSubKernelLossFunctions(QiskitMachineLearningTestCase):
             loss.evaluate([0], kernel, self.data, self.labels)
             np.testing.assert_array_equal(loss.sample_counts, [2, 3])
 
+    def test_full_kernel_loss(self):
+        """Without sub-sampling, use the current fold and record the standard SVC loss."""
+        loss = BatchedSubKernelSVCLoss(self.data, self.labels)
+        data, labels = self.data[4:8], self.labels[4:8]
+        kernel = MagicMock()
+        kernel.evaluate.return_value = np.eye(len(data))
+        expected = SVCLoss().evaluate([0.2], kernel, data, labels)
+        result = loss.evaluate([0.2], kernel, data, labels)
+
+        np.testing.assert_array_equal(kernel.evaluate.call_args.args[0], data)
+        self.assertAlmostEqual(result, expected)
+        self.assertEqual(loss.loss_arr, [result])
+
+    def test_encoder_parameters(self):
+        """Split encoder and kernel weights and evaluate the encoded samples."""
+        for size in (None, 4):
+            with self.subTest(sub_kernel_size=size):
+                encoder = MagicMock(num_weights=1)
+                encoder.encode.side_effect = lambda data: data + 1
+                kernel = MagicMock()
+                kernel.evaluate.return_value = np.eye(size or len(self.data))
+                loss = BatchedSubKernelSVCLoss(
+                    self.data, self.labels, sub_kernel_size=size, encoder=encoder
+                )
+                loss.evaluate([0.2, 0.3], kernel, self.data, self.labels)
+
+                encoder.set_weights.assert_called_once_with([0.2])
+                kernel.assign_training_parameters.assert_called_once_with([0.3])
+                samples = encoder.encode.call_args.args[0]
+                np.testing.assert_array_equal(kernel.evaluate.call_args.args[0], samples + 1)
+
     def test_batched_evaluate_returns_average_loss(self):
         """Test batched evaluation returns the average loss."""
         loss = BatchedSubKernelSVCLoss(
