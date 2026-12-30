@@ -19,7 +19,12 @@ from unittest.mock import MagicMock, patch
 from test import QiskitMachineLearningTestCase
 
 import numpy as np
+from scipy.optimize import OptimizeResult
 
+from qiskit import QuantumCircuit
+from qiskit.circuit import Parameter
+from qiskit_machine_learning.kernels import TrainableFidelityStatevectorKernel
+from qiskit_machine_learning.kernels.algorithms import QuantumKernelTrainer
 from qiskit_machine_learning.utils.loss_functions.kernel_loss_functions import (
     BatchedSubKernelSVCLoss,
     SVCLoss,
@@ -120,6 +125,49 @@ class TestSubKernelLossFunctions(QiskitMachineLearningTestCase):
 
         self.assertEqual(len(loss.unused_idxs[0]), 0)
         self.assertEqual(len(loss.unused_idxs[1]), 2)
+
+    def test_reuse_trainer_across_folds(self):
+        """A full-size batch must match SVCLoss when data or labels change."""
+
+        def evaluate_once(fun, x0):
+            return OptimizeResult(x=x0, fun=fun(x0), nfev=1)
+
+        theta = Parameter("theta")
+        circuit = QuantumCircuit(1)
+        circuit.ry(Parameter("x"), 0)
+        circuit.rz(theta, 0)
+        kernel = TrainableFidelityStatevectorKernel(
+            feature_map=circuit, training_parameters=[theta]
+        )
+        data = np.array([0, 0, np.pi, np.pi])[:, None]
+        labels = np.array([0, 0, 1, 1])
+        loss = BatchedSubKernelSVCLoss(data, labels, sub_kernel_size=4)
+        trainer = QuantumKernelTrainer(
+            kernel, loss=loss, optimizer=evaluate_once, initial_point=[0]
+        )
+
+        self.assertAlmostEqual(trainer.fit(data, labels).optimal_value, 1.0)
+        data = data[[0, 2, 1, 3]]
+        self.assertAlmostEqual(trainer.fit(data, labels).optimal_value, 4.0)
+        labels = np.array([0, 1, 0, 1])
+        self.assertAlmostEqual(trainer.fit(data, labels).optimal_value, 1.0)
+
+    def test_sampling_pools_across_evaluations(self):
+        """Keep the remaining samples until the training data or labels change."""
+        loss = BatchedSubKernelSVCLoss(self.data, self.labels, sub_kernel_size=5)
+        with patch.object(SVCLoss, "evaluate", return_value=1.0):
+            kernel = MagicMock()
+            loss.evaluate([0], kernel, self.data, self.labels)
+            self.data += 1
+            loss.evaluate([0], kernel, self.data, self.labels)
+            self.assertEqual(len(loss.unused_idxs[0]), 3)
+
+            loss.evaluate([1], kernel, self.data.copy(), self.labels.copy())
+            self.assertEqual(loss.unused_idxs, {0: [], 1: []})
+
+            self.labels[:2] = 1
+            loss.evaluate([0], kernel, self.data, self.labels)
+            np.testing.assert_array_equal(loss.sample_counts, [2, 3])
 
     def test_batched_evaluate_returns_average_loss(self):
         """Test batched evaluation returns the average loss."""

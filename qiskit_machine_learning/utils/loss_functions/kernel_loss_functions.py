@@ -137,7 +137,7 @@ class BatchedSubKernelSVCLoss(SVCLoss):
     ratio as the full dataset while still ensuring each class is represented within a kernel at
     all times. Data points are sampled without replacement within each class group separately and
     once all data points have been sampled within an individual group then that individual group
-    is reset.
+    is reset. Reusing the loss on a different training fold starts fresh sampling pools.
 
     See https://arxiv.org/abs/2401.02879 for further details.
     """
@@ -163,13 +163,17 @@ class BatchedSubKernelSVCLoss(SVCLoss):
                       SVCLoss evaluation.
         """
         super().__init__(**kwargs)
-        # Split data into batches
-        self.data = data
-        self.labels = labels
         self.sub_kernel_size = sub_kernel_size
         self.batch_size = batch_size
         self.encoder = encoder
         self.loss_arr: list[float] = []
+        self._reset_sampling(data, labels)
+
+    def _reset_sampling(self, data: np.ndarray, labels: np.ndarray) -> None:
+        """Build the sampling pools for the current training fold."""
+        # Compare values across evaluations, including when callers reuse array buffers.
+        self.data = data.copy() if self.sub_kernel_size is not None else data
+        self.labels = labels.copy() if self.sub_kernel_size is not None else labels
         self.data_idxs = list(range(len(data)))
 
         self.unique_labels, self.label_counts = np.unique(labels, return_counts=True)
@@ -183,6 +187,7 @@ class BatchedSubKernelSVCLoss(SVCLoss):
 
         label_freqs = self.label_counts / np.sum(self.label_counts)
 
+        sub_kernel_size = self.sub_kernel_size
         if sub_kernel_size is not None:
             # Ensure each class is represented by at least 1 sample for SVC to work
             class1_samples = round(sub_kernel_size * label_freqs[0])
@@ -224,7 +229,7 @@ class BatchedSubKernelSVCLoss(SVCLoss):
         labels: np.ndarray,
     ) -> float:
         """
-        Wrapper function for loss evaluation with batches of sun kernels.
+        Evaluate the loss on batches of sub-kernels from the current training fold.
         If sub_kernel_size is None, it will execute SVCLoss() on full dataset.
 
         Args:
@@ -247,6 +252,8 @@ class BatchedSubKernelSVCLoss(SVCLoss):
                 self.loss_arr.append(loss)
                 return loss
 
+        if not np.array_equal(data, self.data) or not np.array_equal(labels, self.labels):
+            self._reset_sampling(data, labels)
         subkernel_batches = self._batch_subkernels()
 
         # Evaluate the loss for each batch and accumulate the total loss
