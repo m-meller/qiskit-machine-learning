@@ -12,7 +12,7 @@
 # that they have been altered from the originals.
 
 # Adapted from qiskit-community/prototype-quantum-kernel-training
-# (qkt/feature_maps/covariant_feature_map.py) to make the training layer optional.
+# to make the training layer optional.
 
 """The Covariant Feature Map circuit."""
 
